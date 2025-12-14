@@ -29,6 +29,16 @@ func (m *Matrix) Randomize() {
 	}
 }
 
+// RandomizeXavier uses Xavier initialization for better deep network training
+func (m *Matrix) RandomizeXavier() {
+	limit := math.Sqrt(6.0 / float64(m.Rows+m.Cols))
+	for i := 0; i < m.Rows; i++ {
+		for j := 0; j < m.Cols; j++ {
+			m.Data[i][j] = (rand.Float64()*2 - 1) * limit
+		}
+	}
+}
+
 // Multiply performs matrix multiplication
 func Multiply(a, b *Matrix) *Matrix {
 	if a.Cols != b.Rows {
@@ -122,4 +132,20 @@ func Sigmoid(x float64) float64 {
 // SigmoidDerivative is the derivative of sigmoid
 func SigmoidDerivative(x float64) float64 {
 	return x * (1 - x)
+}
+
+// ReLU activation function
+func ReLU(x float64) float64 {
+	if x > 0 {
+		return x
+	}
+	return 0
+}
+
+// ReLUDerivative is the derivative of ReLU
+func ReLUDerivative(x float64) float64 {
+	if x > 0 {
+		return 1
+	}
+	return 0
 }

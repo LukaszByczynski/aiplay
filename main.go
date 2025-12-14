@@ -37,11 +37,19 @@ func main() {
 	fmt.Printf("Loaded %d training images\n", len(data.TrainImages))
 	fmt.Printf("Loaded %d test images\n\n", len(data.TestImages))
 
-	// Create neural network
-	// Input: 784 pixels (28x28), Hidden: 128 neurons, Output: 10 classes (0-9)
-	fmt.Println("Creating neural network (784 -> 128 -> 10)...")
-	// nn := NewNeuralNetwork(784, 128, 10)
-	nn := NewNeuralNetwork(784, 16, 10)
+	// Create neural network with multiple hidden layers
+	// Input: 784 pixels (28x28), Hidden layers: 128, 64, 32, Output: 10 classes (0-9)
+	layers := []int{784, 128, 64, 32, 10}
+	fmt.Printf("Creating neural network: ")
+	for i, size := range layers {
+		fmt.Printf("%d", size)
+		if i < len(layers)-1 {
+			fmt.Printf(" -> ")
+		}
+	}
+	fmt.Println()
+
+	nn := NewNeuralNetwork(layers)
 	nn.LearningRate = 0.1
 
 	// Training parameters

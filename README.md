@@ -49,9 +49,18 @@ go run .
 
 ## Network Architecture
 
+The network supports multiple hidden layers. Default configuration:
+
 - **Input Layer**: 784 neurons (28x28 pixels)
-- **Hidden Layer**: 128 neurons with sigmoid activation
-- **Output Layer**: 10 neurons (digits 0-9) with sigmoid activation
+- **Hidden Layer 1**: 128 neurons with ReLU activation
+- **Hidden Layer 2**: 64 neurons with ReLU activation
+- **Hidden Layer 3**: 32 neurons with ReLU activation
+- **Output Layer**: 10 neurons (digits 0-9) with Sigmoid activation
+
+**Key Features for Deep Networks**:
+- Xavier weight initialization to prevent vanishing gradients
+- ReLU activation in hidden layers (faster training, no gradient saturation)
+- Sigmoid activation only in output layer (for probability-like outputs)
 
 ## Training Parameters
 
@@ -68,9 +77,14 @@ After 5 epochs, the network typically achieves:
 
 ## Customization
 
-You can modify the network parameters in `main.go`:
+You can modify the network architecture in `main.go`:
 ```go
-nn := NewNeuralNetwork(784, 128, 10)  // Change hidden layer size
+// Add or remove hidden layers by modifying the layers slice
+layers := []int{784, 128, 64, 32, 10}  // Input, hidden layers, output
+// Or use fewer layers: []int{784, 128, 10}
+// Or more layers: []int{784, 256, 128, 64, 32, 10}
+
+nn := NewNeuralNetwork(layers)
 nn.LearningRate = 0.1                  // Adjust learning rate
 epochs := 5                            // Change number of epochs
 ```

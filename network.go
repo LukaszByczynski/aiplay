@@ -5,59 +5,69 @@ import (
 	"math"
 )
 
-// NeuralNetwork represents a simple feedforward neural network
+// NeuralNetwork represents a feedforward neural network with multiple layers
 type NeuralNetwork struct {
-	InputNodes  int
-	HiddenNodes int
-	OutputNodes int
-	WeightsIH   *Matrix // Input to Hidden weights
-	WeightsHO   *Matrix // Hidden to Output weights
-	BiasH       *Matrix // Hidden layer bias
-	BiasO       *Matrix // Output layer bias
+	Layers       []int      // Size of each layer (including input and output)
+	Weights      []*Matrix  // Weights between layers
+	Biases       []*Matrix  // Biases for each layer (except input)
 	LearningRate float64
 }
 
-// NewNeuralNetwork creates a new neural network
-func NewNeuralNetwork(inputNodes, hiddenNodes, outputNodes int) *NeuralNetwork {
+// NewNeuralNetwork creates a new neural network with specified layer sizes
+// Example: NewNeuralNetwork([]int{784, 128, 64, 10}) creates a network with:
+// - Input layer: 784 nodes
+// - Hidden layer 1: 128 nodes
+// - Hidden layer 2: 64 nodes
+// - Output layer: 10 nodes
+// Uses ReLU activation for hidden layers and Sigmoid for output layer
+func NewNeuralNetwork(layers []int) *NeuralNetwork {
+	if len(layers) < 2 {
+		panic("Network must have at least input and output layers")
+	}
+
 	nn := &NeuralNetwork{
-		InputNodes:   inputNodes,
-		HiddenNodes:  hiddenNodes,
-		OutputNodes:  outputNodes,
-		WeightsIH:    NewMatrix(hiddenNodes, inputNodes),
-		WeightsHO:    NewMatrix(outputNodes, hiddenNodes),
-		BiasH:        NewMatrix(hiddenNodes, 1),
-		BiasO:        NewMatrix(outputNodes, 1),
+		Layers:       layers,
+		Weights:      make([]*Matrix, len(layers)-1),
+		Biases:       make([]*Matrix, len(layers)-1),
 		LearningRate: 0.1,
 	}
 
-	// Initialize weights randomly
-	nn.WeightsIH.Randomize()
-	nn.WeightsHO.Randomize()
-	nn.BiasH.Randomize()
-	nn.BiasO.Randomize()
+	// Initialize weights and biases for each connection between layers
+	for i := 0; i < len(layers)-1; i++ {
+		nn.Weights[i] = NewMatrix(layers[i+1], layers[i])
+		nn.Biases[i] = NewMatrix(layers[i+1], 1)
+
+		// Use Xavier initialization for better deep network training
+		nn.Weights[i].RandomizeXavier()
+		nn.Biases[i].Randomize()
+		nn.Biases[i].Scale(0.01) // Small bias initialization
+	}
 
 	return nn
 }
 
-// FeedForward performs forward propagation
+// FeedForward performs forward propagation through all layers
 func (nn *NeuralNetwork) FeedForward(inputArray []float64) *Matrix {
 	// Convert input to matrix
-	inputs := NewMatrix(len(inputArray), 1)
+	activation := NewMatrix(len(inputArray), 1)
 	for i := 0; i < len(inputArray); i++ {
-		inputs.Data[i][0] = inputArray[i]
+		activation.Data[i][0] = inputArray[i]
 	}
 
-	// Calculate hidden layer
-	hidden := Multiply(nn.WeightsIH, inputs)
-	hidden.Add(nn.BiasH)
-	hidden.Map(Sigmoid)
+	// Propagate through all layers
+	for i := 0; i < len(nn.Weights); i++ {
+		activation = Multiply(nn.Weights[i], activation)
+		activation.Add(nn.Biases[i])
 
-	// Calculate output layer
-	output := Multiply(nn.WeightsHO, hidden)
-	output.Add(nn.BiasO)
-	output.Map(Sigmoid)
+		// Use ReLU for hidden layers, Sigmoid for output layer
+		if i < len(nn.Weights)-1 {
+			activation.Map(ReLU)
+		} else {
+			activation.Map(Sigmoid)
+		}
+	}
 
-	return output
+	return activation
 }
 
 // Train trains the network with backpropagation
@@ -74,51 +84,62 @@ func (nn *NeuralNetwork) Train(inputArray []float64, targetArray []float64) {
 		targets.Data[i][0] = targetArray[i]
 	}
 
-	// Forward pass - calculate hidden layer
-	hidden := Multiply(nn.WeightsIH, inputs)
-	hidden.Add(nn.BiasH)
-	hidden.Map(Sigmoid)
+	// Forward pass - store all activations and pre-activations
+	activations := make([]*Matrix, len(nn.Layers))
+	zValues := make([]*Matrix, len(nn.Layers)-1) // Store pre-activation values
+	activations[0] = inputs
 
-	// Forward pass - calculate output layer
-	outputs := Multiply(nn.WeightsHO, hidden)
-	outputs.Add(nn.BiasO)
-	outputs.Map(Sigmoid)
+	for i := 0; i < len(nn.Weights); i++ {
+		z := Multiply(nn.Weights[i], activations[i])
+		z.Add(nn.Biases[i])
+		zValues[i] = z.Copy()
 
-	// Calculate output errors
-	outputErrors := targets.Copy()
-	outputErrors.Subtract(outputs)
+		// Use ReLU for hidden layers, Sigmoid for output layer
+		if i < len(nn.Weights)-1 {
+			z.Map(ReLU)
+		} else {
+			z.Map(Sigmoid)
+		}
+		activations[i+1] = z
+	}
 
-	// Calculate output gradients
-	outputGradients := outputs.Copy()
-	outputGradients.Map(SigmoidDerivative)
-	outputGradients = HadamardProduct(outputGradients, outputErrors)
-	outputGradients.Scale(nn.LearningRate)
+	// Backward pass - backpropagate errors
+	deltas := make([]*Matrix, len(nn.Layers)-1)
 
-	// Calculate hidden->output deltas
-	hiddenT := hidden.Transpose()
-	weightsHODeltas := Multiply(outputGradients, hiddenT)
+	// Calculate output layer delta (uses sigmoid)
+	outputIdx := len(activations) - 1
+	outputError := targets.Copy()
+	outputError.Subtract(activations[outputIdx])
 
-	// Adjust hidden->output weights
-	nn.WeightsHO.Add(weightsHODeltas)
-	nn.BiasO.Add(outputGradients)
+	outputGradient := activations[outputIdx].Copy()
+	outputGradient.Map(SigmoidDerivative)
+	deltas[len(deltas)-1] = HadamardProduct(outputError, outputGradient)
 
-	// Calculate hidden errors
-	weightsHOT := nn.WeightsHO.Transpose()
-	hiddenErrors := Multiply(weightsHOT, outputErrors)
+	// Backpropagate deltas through hidden layers (uses ReLU)
+	for i := len(nn.Weights) - 2; i >= 0; i-- {
+		weightsT := nn.Weights[i+1].Transpose()
+		error := Multiply(weightsT, deltas[i+1])
 
-	// Calculate hidden gradients
-	hiddenGradients := hidden.Copy()
-	hiddenGradients.Map(SigmoidDerivative)
-	hiddenGradients = HadamardProduct(hiddenGradients, hiddenErrors)
-	hiddenGradients.Scale(nn.LearningRate)
+		// Use ReLU derivative for hidden layers
+		gradient := zValues[i].Copy()
+		gradient.Map(ReLUDerivative)
+		deltas[i] = HadamardProduct(error, gradient)
+	}
 
-	// Calculate input->hidden deltas
-	inputsT := inputs.Transpose()
-	weightsIHDeltas := Multiply(hiddenGradients, inputsT)
+	// Update weights and biases for all layers
+	for i := 0; i < len(nn.Weights); i++ {
+		// Scale delta by learning rate
+		scaledDelta := deltas[i].Copy()
+		scaledDelta.Scale(nn.LearningRate)
 
-	// Adjust input->hidden weights
-	nn.WeightsIH.Add(weightsIHDeltas)
-	nn.BiasH.Add(hiddenGradients)
+		// Calculate weight updates
+		activationT := activations[i].Transpose()
+		weightDeltas := Multiply(scaledDelta, activationT)
+
+		// Update weights and biases
+		nn.Weights[i].Add(weightDeltas)
+		nn.Biases[i].Add(scaledDelta)
+	}
 }
 
 // Predict returns the index of the highest output value

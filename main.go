@@ -50,7 +50,9 @@ func main() {
 	fmt.Println()
 
 	nn := NewNeuralNetwork(layers)
-	nn.LearningRate = 0.1
+	nn.LearningRate = 0.5         // Start with higher learning rate
+	nn.InitialLearningRate = 0.5
+	nn.DecayRate = 0.1            // Decay by 10% after each epoch
 
 	// Training parameters
 	epochs := 5
@@ -87,8 +89,11 @@ func main() {
 		testAccuracy := nn.TestAccuracy(data.TestImages, data.TestLabels)
 		elapsed := time.Since(startTime)
 
-		fmt.Printf("Epoch %d/%d - Train Accuracy: %.2f%% - Test Accuracy: %.2f%% - Time: %.2fs\n\n",
-			epoch, epochs, trainAccuracy, testAccuracy, elapsed.Seconds())
+		fmt.Printf("Epoch %d/%d - LR: %.4f - Train: %.2f%% - Test: %.2f%% - Time: %.2fs\n\n",
+			epoch, epochs, nn.LearningRate, trainAccuracy, testAccuracy, elapsed.Seconds())
+
+		// Decay learning rate after each epoch
+		nn.DecayLearningRate()
 	}
 
 	fmt.Println("Training complete!")

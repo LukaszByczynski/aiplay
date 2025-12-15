@@ -7,11 +7,23 @@ import (
 
 // NeuralNetwork represents a feedforward neural network with multiple layers
 type NeuralNetwork struct {
-	Layers       []int      // Size of each layer (including input and output)
-	Weights      []*Matrix  // Weights between layers
-	Biases       []*Matrix  // Biases for each layer (except input)
-	LearningRate float64
+	Layers              []int     // Size of each layer (including input and output)
+	Weights             []*Matrix // Weights between layers
+	Biases              []*Matrix // Biases for each layer (except input)
+	LearningRate        float64
+	InitialLearningRate float64 // Store initial learning rate for decay
+	DecayRate           float64 // Learning rate decay factor (0 = no decay, 0.1 = 10% decay)
 }
+
+// // applyActivation applies the appropriate activation function based on layer
+// func applyActivation(layer *Matrix, layerIndex int, isOutp) {
+// 	isOutputLayer := layerIndex == len(nn.Weights)-1
+// 	if isOutputLayer {
+// 		layer.Map(Sigmoid)
+// 	} else {
+// 		layer.Map(ReLU)
+// 	}
+// }
 
 // NewNeuralNetwork creates a new neural network with specified layer sizes
 // Example: NewNeuralNetwork([]int{784, 128, 64, 10}) creates a network with:
@@ -26,10 +38,12 @@ func NewNeuralNetwork(layers []int) *NeuralNetwork {
 	}
 
 	nn := &NeuralNetwork{
-		Layers:       layers,
-		Weights:      make([]*Matrix, len(layers)-1),
-		Biases:       make([]*Matrix, len(layers)-1),
-		LearningRate: 0.1,
+		Layers:              layers,
+		Weights:             make([]*Matrix, len(layers)-1),
+		Biases:              make([]*Matrix, len(layers)-1),
+		LearningRate:        0.1,
+		InitialLearningRate: 0.1,
+		DecayRate:           0.0,
 	}
 
 	// Initialize weights and biases for each connection between layers
@@ -48,58 +62,43 @@ func NewNeuralNetwork(layers []int) *NeuralNetwork {
 
 // FeedForward performs forward propagation through all layers
 func (nn *NeuralNetwork) FeedForward(inputArray []float64) *Matrix {
-	// Convert input to matrix
 	activation := NewMatrix(len(inputArray), 1)
 	for i := 0; i < len(inputArray); i++ {
 		activation.Data[i][0] = inputArray[i]
 	}
 
-	// Propagate through all layers
 	for i := 0; i < len(nn.Weights); i++ {
 		activation = Multiply(nn.Weights[i], activation)
 		activation.Add(nn.Biases[i])
-
-		// Use ReLU for hidden layers, Sigmoid for output layer
-		if i < len(nn.Weights)-1 {
-			activation.Map(ReLU)
-		} else {
-			activation.Map(Sigmoid)
-		}
+		applyActivation(activation, i)
 	}
 
 	return activation
 }
 
+func toMatrix(data []float64) *Matrix {
+	matrix := NewMatrix(len(data), 1)
+	for i := 0; i < len(data); i++ {
+		matrix.Data[i][0] = data[i]
+	}
+	return matrix
+}
+
 // Train trains the network with backpropagation
 func (nn *NeuralNetwork) Train(inputArray []float64, targetArray []float64) {
-	// Convert input to matrix
-	inputs := NewMatrix(len(inputArray), 1)
-	for i := 0; i < len(inputArray); i++ {
-		inputs.Data[i][0] = inputArray[i]
-	}
-
-	// Convert target to matrix
-	targets := NewMatrix(len(targetArray), 1)
-	for i := 0; i < len(targetArray); i++ {
-		targets.Data[i][0] = targetArray[i]
-	}
+	inputs := toMatrix(inputArray)
+	targets := toMatrix(targetArray)
 
 	// Forward pass - store all activations and pre-activations
 	activations := make([]*Matrix, len(nn.Layers))
-	zValues := make([]*Matrix, len(nn.Layers)-1) // Store pre-activation values
+	zValues := make([]*Matrix, len(nn.Layers)-1)
 	activations[0] = inputs
 
 	for i := 0; i < len(nn.Weights); i++ {
 		z := Multiply(nn.Weights[i], activations[i])
 		z.Add(nn.Biases[i])
 		zValues[i] = z.Copy()
-
-		// Use ReLU for hidden layers, Sigmoid for output layer
-		if i < len(nn.Weights)-1 {
-			z.Map(ReLU)
-		} else {
-			z.Map(Sigmoid)
-		}
+		applyActivation(z, i, true)
 		activations[i+1] = z
 	}
 
@@ -156,6 +155,18 @@ func (nn *NeuralNetwork) Predict(inputArray []float64) int {
 	}
 
 	return maxIndex
+}
+
+// DecayLearningRate reduces the learning rate by the decay factor
+func (nn *NeuralNetwork) DecayLearningRate() {
+	if nn.DecayRate > 0 {
+		nn.LearningRate *= (1.0 - nn.DecayRate)
+	}
+}
+
+// ResetLearningRate resets learning rate to initial value
+func (nn *NeuralNetwork) ResetLearningRate() {
+	nn.LearningRate = nn.InitialLearningRate
 }
 
 // TestAccuracy tests the network on a dataset

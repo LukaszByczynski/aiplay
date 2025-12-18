@@ -5,34 +5,35 @@ import (
 	"math"
 )
 
-// NeuralNetwork represents a feedforward neural network with multiple layers
 type NeuralNetwork struct {
-	Layers       []int      // Size of each layer (including input and output)
-	Weights      []*Matrix  // Weights between layers
-	Biases       []*Matrix  // Biases for each layer (except input)
+	LayerSizes   []int
+	Weights      []*Matrix
+	Biases       []*Matrix
 	LearningRate float64
+	DecayRate    float64
 }
 
-// NewNeuralNetwork creates a new neural network with specified layer sizes
-// Example: NewNeuralNetwork([]int{784, 128, 64, 10}) creates a network with:
-// - Input layer: 784 nodes
-// - Hidden layer 1: 128 nodes
-// - Hidden layer 2: 64 nodes
-// - Output layer: 10 nodes
-// Uses ReLU activation for hidden layers and Sigmoid for output layer
-func NewNeuralNetwork(layers []int) *NeuralNetwork {
+func toMatrix(data []float64) *Matrix {
+	matrix := NewMatrix(len(data), 1)
+	for i := 0; i < len(data); i++ {
+		matrix.Data[i][0] = data[i]
+	}
+	return matrix
+}
+
+func NewNeuralNetwork(layers []int, learningRate float64, decayRate float64) *NeuralNetwork {
 	if len(layers) < 2 {
 		panic("Network must have at least input and output layers")
 	}
 
 	nn := &NeuralNetwork{
-		Layers:       layers,
+		LayerSizes:   layers,
 		Weights:      make([]*Matrix, len(layers)-1),
 		Biases:       make([]*Matrix, len(layers)-1),
-		LearningRate: 0.1,
+		LearningRate: learningRate,
+		DecayRate:    decayRate,
 	}
 
-	// Initialize weights and biases for each connection between layers
 	for i := 0; i < len(layers)-1; i++ {
 		nn.Weights[i] = NewMatrix(layers[i+1], layers[i])
 		nn.Biases[i] = NewMatrix(layers[i+1], 1)
@@ -48,63 +49,58 @@ func NewNeuralNetwork(layers []int) *NeuralNetwork {
 
 // FeedForward performs forward propagation through all layers
 func (nn *NeuralNetwork) FeedForward(inputArray []float64) *Matrix {
-	// Convert input to matrix
 	activation := NewMatrix(len(inputArray), 1)
 	for i := 0; i < len(inputArray); i++ {
 		activation.Data[i][0] = inputArray[i]
 	}
 
-	// Propagate through all layers
-	for i := 0; i < len(nn.Weights); i++ {
+	// hidden layers
+	i := 0
+	for i < len(nn.Weights)-1 {
 		activation = Multiply(nn.Weights[i], activation)
 		activation.Add(nn.Biases[i])
-
-		// Use ReLU for hidden layers, Sigmoid for output layer
-		if i < len(nn.Weights)-1 {
-			activation.Map(ReLU)
-		} else {
-			activation.Map(Sigmoid)
-		}
+		activation.Map(ReLU)
+		i++
 	}
+
+	// output layer
+	activation = Multiply(nn.Weights[i], activation)
+	activation.Add(nn.Biases[i-1])
+	activation.Map(Sigmoid)
 
 	return activation
 }
 
 // Train trains the network with backpropagation
 func (nn *NeuralNetwork) Train(inputArray []float64, targetArray []float64) {
-	// Convert input to matrix
-	inputs := NewMatrix(len(inputArray), 1)
-	for i := 0; i < len(inputArray); i++ {
-		inputs.Data[i][0] = inputArray[i]
-	}
-
-	// Convert target to matrix
-	targets := NewMatrix(len(targetArray), 1)
-	for i := 0; i < len(targetArray); i++ {
-		targets.Data[i][0] = targetArray[i]
-	}
+	inputs := toMatrix(inputArray)
+	targets := toMatrix(targetArray)
 
 	// Forward pass - store all activations and pre-activations
-	activations := make([]*Matrix, len(nn.Layers))
-	zValues := make([]*Matrix, len(nn.Layers)-1) // Store pre-activation values
+	activations := make([]*Matrix, len(nn.LayerSizes))
+	zValues := make([]*Matrix, len(nn.LayerSizes)-1)
 	activations[0] = inputs
 
-	for i := 0; i < len(nn.Weights); i++ {
+	// hidden layers
+	i := 0
+	for i < len(nn.Weights)-1 {
 		z := Multiply(nn.Weights[i], activations[i])
 		z.Add(nn.Biases[i])
 		zValues[i] = z.Copy()
-
-		// Use ReLU for hidden layers, Sigmoid for output layer
-		if i < len(nn.Weights)-1 {
-			z.Map(ReLU)
-		} else {
-			z.Map(Sigmoid)
-		}
+		z.Map(ReLU)
 		activations[i+1] = z
+		i++
 	}
 
+	// output layer
+	z := Multiply(nn.Weights[i], activations[i])
+	z.Add(nn.Biases[i])
+	zValues[i] = z.Copy()
+	z.Map(Sigmoid)
+	activations[i+1] = z
+
 	// Backward pass - backpropagate errors
-	deltas := make([]*Matrix, len(nn.Layers)-1)
+	deltas := make([]*Matrix, len(nn.LayerSizes)-1)
 
 	// Calculate output layer delta (uses sigmoid)
 	outputIdx := len(activations) - 1
@@ -156,6 +152,13 @@ func (nn *NeuralNetwork) Predict(inputArray []float64) int {
 	}
 
 	return maxIndex
+}
+
+// DecayLearningRate reduces the learning rate by the decay factor
+func (nn *NeuralNetwork) DecayLearningRate() {
+	if nn.DecayRate > 0 {
+		nn.LearningRate *= (1.0 - nn.DecayRate)
+	}
 }
 
 // TestAccuracy tests the network on a dataset
